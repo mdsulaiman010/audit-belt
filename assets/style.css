@@ -33,7 +33,7 @@ body {
   color: var(--ink);
   font-family: var(--body);
   font-size: 16px;
-  line-height: 1.45;
+  line-height: 1.5;
   font-stretch: 100%;
 }
 h1, h2, h3 { font-family: var(--display); font-stretch: 75%; line-height: 1.05; margin: 0; font-weight: 800; }
@@ -61,8 +61,8 @@ button { font: inherit; color: inherit; }
 .code {
   background: var(--code-bg); color: var(--code-ink);
   border-radius: var(--radius-m);
-  font-family: var(--mono); font-size: 13.5px; line-height: 1.6;
-  padding: 10px 0; overflow-x: auto;
+  font-family: var(--mono); font-size: 14px; line-height: 1.75;
+  padding: 12px 0; overflow-x: auto;
 }
 .code .ln { display: flex; white-space: pre; padding: 0 12px 0 0; border-left: 4px solid transparent; transition: background .12s; }
 .code .ln .no { width: 30px; flex: none; text-align: right; padding-right: 12px; color: var(--code-dim); user-select: none; }
@@ -72,6 +72,25 @@ button { font: inherit; color: inherit; }
 .code .str { color: #c3e88d; }
 .code .num { color: #f3d27a; }
 .code .op { color: #c9b6ff; }
+
+/* ---- Hints under the code ---- */
+.hints {
+  margin-top: -6px;
+  background: #fff8e1;
+  border: 1px solid #ecd590;
+  border-top: 0;
+  border-radius: 0 0 var(--radius-m) var(--radius-m);
+  padding: 12px 14px 12px;
+  font-size: 15px; line-height: 1.5;
+}
+.hints .hint-title { font-weight: 700; font-size: 14px; color: #6b5200; margin-bottom: 6px; }
+.hints ul { margin: 0; padding-left: 18px; }
+.hints li + li { margin-top: 6px; }
+.hints code {
+  font-family: var(--mono); font-size: 13.5px;
+  background: #fdeebf; color: var(--ink);
+  padding: 1px 5px; border-radius: 4px; white-space: nowrap;
+}
 
 /* ---- Voucher slip ---- */
 .slip {
@@ -122,7 +141,7 @@ button { font: inherit; color: inherit; }
 .track { display: flex; gap: 14px; padding: 0 14px; will-change: transform; }
 
 .sync { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
-.sync i { width: 9px; height: 9px; border-radius: 50%; background: #9aa5b3; }
+.sync i { width: 9px; height: 9px; border-radius: 50%; background: #9aa5b3; flex: none; }
 .sync[data-s="live"] i { background: var(--pass); }
 .sync[data-s="reconnecting"] i, .sync[data-s="connecting"] i { background: var(--amber); }
 .sync[data-s="offline"] i { background: var(--stamp); }

@@ -28,6 +28,11 @@
   }
   .howto li { font-size: 17px; padding: 5px 0; }
   aside .grow { flex: 1; }
+  .gcode { font-size: 16px; color: #b9c4d0; }
+  .gcode b { font-family: var(--mono); font-size: 24px; letter-spacing: .12em; color: #fff; margin-left: 6px; }
+  .relaycheck { font-size: 14px; color: #b9c4d0; margin-top: -8px; }
+  .relaycheck.bad { color: #ffb4ab; }
+  .relaycheck:empty { display: none; }
   .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .controls .btn { min-height: 46px; font-size: 16px; padding: 0 16px; }
   .controls .btn.ghost { background: #fff; }
@@ -89,6 +94,9 @@
     <h1>Audit Conveyor Belt</h1>
     <div class="qr" id="qr" aria-label="QR code to join"></div>
     <p class="url" id="url"></p>
+    <p class="gcode">Game code <b id="gcode"></b></p>
+    <span class="sync" id="sync" data-s="connecting" style="color:#b9c4d0"><i></i><span>Connecting to the scoreboard relay</span></span>
+    <p class="relaycheck" id="relaycheck"></p>
     <ol class="howto">
       <li><span>One phone per team: scan and pick a team name.</span></li>
       <li><span>Read the loop, agree on a prediction, lock it in.</span></li>
@@ -96,7 +104,6 @@
     </ol>
     <div class="grow"></div>
     <div id="demoNote"></div>
-    <span class="sync" id="sync" data-s="connecting" style="color:#b9c4d0"><i></i><span>Connecting to the scoreboard relay</span></span>
   </aside>
   <section class="stage">
     <div class="stage-head">
@@ -137,14 +144,17 @@
     $("#qr").textContent = "QR code unavailable. Share the link below.";
   }
   $("#url").textContent = joinURL.replace(/^https?:\/\//, "");
+  $("#gcode").textContent = ACB.shortCode(session);
 
   if (demo) {
-    $("#demoNote").innerHTML = `<p class="demo">Demo mode: works in this browser only, no internet needed.
+    $("#demoNote").innerHTML = `<p class="demo">Demo mode: works in this browser only, no internet needed. Phones that scan this code will not appear here.
       <a href="${joinURL}" target="_blank" rel="noopener">Open a test team</a> in a new tab, as many as you like.</p>`;
   }
 
   const board = { teams: {} };
   let view = "race";
+  let pingMid = null;
+  let pingOk = false;
 
   const sync = ACB.connect(session, {
     demo,
@@ -152,8 +162,30 @@
       $("#sync").dataset.s = s;
       $("#sync span").textContent = { live: "Scoreboard live", connecting: "Connecting to the scoreboard relay", reconnecting: "Reconnecting…", offline: "Can't reach the scoreboard relay" }[s];
     },
+    onEcho(mid) {
+      if (mid === pingMid) {
+        pingOk = true;
+        $("#relaycheck").className = "relaycheck";
+        $("#relaycheck").textContent = "Relay check passed: phones can reach this screen.";
+      }
+    },
     onMessage(msg) { ACB.reduce(board, msg); render(); },
   });
+
+  // Relay check: send a test message and wait for the relay to hand it back.
+  // If it never comes back, this laptop's network is blocking the relay, and phone joins won't show.
+  if (!demo) {
+    $("#relaycheck").textContent = "Checking the relay…";
+    pingMid = sync.publish({ kind: "ping" });
+    setTimeout(() => {
+      if (pingOk) return;
+      $("#relaycheck").className = "relaycheck bad";
+      $("#relaycheck").textContent = "Relay check failed: this network may be blocking ntfy.sh, so phone joins won't show. Try the laptop on a phone hotspot, then reload.";
+    }, 15000);
+    // Backup to the live stream, which some office networks block or hold back.
+    // Slow on purpose: the free relay allows about one request every 5 seconds per network.
+    sync.pollEvery(8000);
+  }
 
   $("#start").onclick = () => { if (!board.started) sync.publish({ kind: "start" }); };
   $("#view").onclick = () => { view = view === "race" ? "debrief" : "race"; render(); };

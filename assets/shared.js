@@ -46,6 +46,7 @@ const ACB = (() => {
   // A trace is a list of steps the belt animation plays back:
   // { line, item, vars, stamp, print, stop, check }
   // `line` is the 0-based code line to highlight, `item` the voucher index under the scanner.
+  // `hints` are short reminders shown under the code; text in `backticks` is set as code.
 
   const LEVELS = [
     {
@@ -59,6 +60,11 @@ const ACB = (() => {
         '    if pv["amount"] > 10000:',
         '        exceptions.append(pv["id"])',
         "print(len(exceptions))",
+      ],
+      hints: [
+        "`for pv in payments:` runs the indented lines once for every voucher.",
+        "`>` means strictly greater than, so `10000 > 10000` is False.",
+        "`.append()` adds an item to the end of a list. `len()` counts the items in it.",
       ],
       stamp: "EXCEPTION",
       trap: "PV-103 is exactly RM10,000, and > means strictly greater.",
@@ -95,6 +101,11 @@ const ACB = (() => {
         "    if i % 3 == 0:",
         '        sample.append(payments[i]["id"])',
         "print(sample)",
+      ],
+      hints: [
+        "`len(payments)` is 8, so `range(8)` counts 0, 1, 2 … 7. Counting starts at 0, not 1.",
+        "`i` is the voucher's position: the number in [ ] on each voucher and in the i column.",
+        "`%` gives the remainder after dividing: `6 % 3` is 0, `7 % 3` is 1.",
       ],
       stamp: "SAMPLED",
       trap: "range() starts counting at 0, so the first voucher is picked.",
@@ -139,6 +150,11 @@ const ACB = (() => {
         "        break",
         "print(checked)",
       ],
+      hints: [
+        "`checked += 1` adds 1 to the counter each time the loop runs.",
+        "`== False` is True for an unapproved voucher (no signature on the slip).",
+        "`break` stops the loop at once: no voucher after it is checked.",
+      ],
       stamp: "ESCALATE",
       trap: "checked counts the voucher that triggers break, and nothing after it is tested.",
       question: "What does print(checked) show at the end?",
@@ -179,6 +195,11 @@ const ACB = (() => {
         "        exceptions += 1",
         '    print("Test complete")',
       ],
+      hints: [
+        "Lines indented under `for` repeat once for every voucher.",
+        "A line level with `for` (not indented) runs once, after the loop ends.",
+        "Count the spaces in front of `print` to see which block it belongs to.",
+      ],
       stamp: "EXCEPTION",
       trap: "An indented print sits inside the loop and runs for every voucher.",
       question: "How many times does \"Test complete\" appear?",
@@ -215,6 +236,11 @@ const ACB = (() => {
         '        exposure += pv["amount"]',
         'print(f"RM{exposure:,.2f}")',
       ],
+      hints: [
+        "`exposure += pv[\"amount\"]` adds this voucher's amount to the running total.",
+        "Only vouchers where `approved` is False are added.",
+        "There is no `break` here, so every voucher is checked. `:,.2f` just adds commas and 2 decimals.",
+      ],
       stamp: "UNAPPROVED",
       trap: "Only unapproved vouchers are added, and with no break the whole population is covered.",
       question: "What exposure figure goes into the finding?",
@@ -241,7 +267,7 @@ const ACB = (() => {
     },
   ];
 
-  const ANSWER_SECONDS = 40;
+  const ANSWER_SECONDS = 60;
   const pointsFor = (correct, secondsLeft) =>
     correct ? 100 + Math.round(50 * Math.max(0, secondsLeft) / ANSWER_SECONDS) : 0;
 
@@ -255,21 +281,34 @@ const ACB = (() => {
     return c;
   };
   const uid = () => newCode() + Date.now().toString(36);
+  // Short code people can compare between the phone and the big screen
+  const shortCode = (session) => session.slice(0, 4).toUpperCase();
 
   // ---------- Live sync ----------
   // Live mode: ntfy.sh, a free public relay. No account, no setup.
   //   Each session uses its own unguessable topic; messages are cached ~12h so
   //   a refreshed phone or projector rebuilds its state from history.
+  //   Two ways in, so one blocked path doesn't stop the game:
+  //   - a live stream (EventSource), which some office networks and proxies block or buffer;
+  //   - plain polling of the cached messages, switched on with pollEvery().
   // Demo mode (?demo=1): BroadcastChannel + localStorage, so the host and test
   //   teams can run in tabs of one browser with no network at all.
-  function connect(session, { demo, onMessage, onStatus }) {
+  // onEcho(mid) fires when a message this page published comes back from the relay,
+  //   which proves the round trip works.
+  function connect(session, { demo, onMessage, onStatus, onEcho }) {
     const topic = "auditbelt_" + session;
     const seen = new Set();
+    const mine = new Set();
+    const echoed = new Set();
     const queue = [];
     let status = "connecting";
     let es = null;
     let chan = null;
     let flushing = false;
+    let lastId = null;
+    let lastHeard = 0;
+    let pollTimer = null;
+    let sentOk = false; // true once a message from this page was accepted by the relay
 
     const setStatus = (s) => {
       if (s === status) return;
@@ -281,45 +320,89 @@ const ACB = (() => {
       seen.add(msg.mid);
       try { onMessage(msg); } catch (e) { console.error(e); }
     };
+    const fromNetwork = (msg) => {
+      if (!msg || !msg.mid) return;
+      lastHeard = Date.now();
+      if (mine.has(msg.mid) && !echoed.has(msg.mid)) {
+        echoed.add(msg.mid);
+        try { onEcho && onEcho(msg.mid); } catch (e) { console.error(e); }
+      }
+      deliver(msg);
+    };
 
     if (demo) {
       const logKey = "acb-demo-log-" + session;
       const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey) || "[]"); } catch { return []; } };
       chan = new BroadcastChannel(topic);
-      chan.onmessage = (e) => deliver(e.data);
-      setTimeout(() => { readLog().forEach(deliver); setStatus("live"); }, 0);
+      chan.onmessage = (e) => fromNetwork(e.data);
+      setTimeout(() => { readLog().forEach(fromNetwork); setStatus("live"); }, 0);
       return {
         mode: "demo",
         publish(obj) {
           const msg = { ...obj, mid: uid(), t: Date.now() };
+          mine.add(msg.mid);
           const log = readLog(); log.push(msg);
           try { localStorage.setItem(logKey, JSON.stringify(log)); } catch {}
           chan.postMessage(msg);
           deliver(msg);
+          setTimeout(() => fromNetwork(msg), 50);
+          return msg.mid;
         },
+        pollEvery() {},
         status: () => status,
+        lastHeard: () => lastHeard,
         close() { chan.close(); },
       };
     }
 
     const base = "https://ntfy.sh/" + topic;
+    const handleEnvelope = (env) => {
+      if (!env || env.event !== "message" || !env.message) return;
+      if (env.id) lastId = env.id;
+      try { fromNetwork(JSON.parse(env.message)); } catch {}
+    };
+
     const open = () => {
       try {
-        es = new EventSource(base + "/sse?since=all");
+        es = new EventSource(base + "/sse?since=" + (lastId || "all"));
       } catch (e) {
         setStatus("offline");
         return;
       }
-      es.onopen = () => setStatus("live");
-      es.onmessage = (e) => {
-        try {
-          const env = JSON.parse(e.data);
-          if (env.event === "message" && env.message) deliver(JSON.parse(env.message));
-        } catch {}
+      es.onopen = () => { setStatus("live"); reopenDelay = 10000; };
+      es.onmessage = (e) => { try { handleEnvelope(JSON.parse(e.data)); } catch {} };
+      es.onerror = () => {
+        // Refused stream: still fine if polling runs or this page's messages are getting through.
+        if (es.readyState === 2) { setStatus(pollTimer || sentOk ? "live" : "offline"); scheduleReopen(); }
+        else setStatus("reconnecting");
       };
-      es.onerror = () => setStatus(es.readyState === 2 ? "offline" : "reconnecting");
+    };
+    // If the stream is refused outright (as some networks do), retry it slowly: 10 s, 20 s, 40 s, then every 60 s.
+    // Every request counts toward the relay's shared allowance for the whole network.
+    let reopenDelay = 10000;
+    let reopenTimer = null;
+    const scheduleReopen = () => {
+      if (reopenTimer) return;
+      reopenTimer = setTimeout(() => { reopenTimer = null; open(); }, reopenDelay);
+      reopenDelay = Math.min(reopenDelay * 2, 60000);
     };
     open();
+
+    // Polling: fetch whatever the relay has cached since the last message we saw.
+    const poll = async () => {
+      try {
+        const r = await fetch(base + "/json?poll=1&since=" + (lastId || "all"), { cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const text = await r.text();
+        text.split("\n").forEach((line) => {
+          if (!line.trim()) return;
+          try { handleEnvelope(JSON.parse(line)); } catch {}
+        });
+        if (status !== "live") setStatus("live");
+      } catch (e) {
+        setStatus(es && es.readyState === 1 ? "live" : "reconnecting");
+      }
+    };
 
     const flush = async () => {
       if (flushing) return;
@@ -331,7 +414,10 @@ const ACB = (() => {
           const r = await fetch(base, { method: "POST", body: JSON.stringify(msg) });
           if (!r.ok) throw new Error("HTTP " + r.status);
           queue.shift();
+          sentOk = true;
+          setStatus("live");
         } catch (e) {
+          sentOk = false;
           setStatus("reconnecting");
           await new Promise((r) => setTimeout(r, 3000));
         }
@@ -339,19 +425,26 @@ const ACB = (() => {
       flushing = false;
     };
 
-    // If the stream died completely, try again every 10 s.
-    setInterval(() => { if (!es || es.readyState === 2) open(); }, 10000);
-
     return {
       mode: "live",
       publish(obj) {
         const msg = { ...obj, mid: uid(), t: Date.now() };
+        mine.add(msg.mid);
         deliver(msg); // reflect locally at once; the echo is de-duplicated
         queue.push(msg);
         flush();
+        return msg.mid;
       },
+      // Poll every `ms` milliseconds (0 or null stops). Kept slow: the public relay
+      // allows about one request every 5 seconds per network, shared by every device on it.
+      pollEvery(ms) {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        if (ms) { poll(); pollTimer = setInterval(poll, ms); }
+      },
+      pending: () => queue.length,
       status: () => status,
-      close() { es && es.close(); },
+      lastHeard: () => lastHeard,
+      close() { es && es.close(); if (pollTimer) clearInterval(pollTimer); },
     };
   }
 
@@ -393,6 +486,12 @@ const ACB = (() => {
   const codeHTML = (lines) =>
     lines.map((l, i) => `<div class="ln" data-l="${i}"><span class="no">${i + 1}</span><span>${highlight(l)}</span></div>`).join("");
 
+  // Hint text: escape, then set `backticked` parts as inline code.
+  const hintHTML = (text) => esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+  const hintsHTML = (hints) =>
+    !hints || !hints.length ? "" :
+      `<div class="hints" role="note"><p class="hint-title">Hints</p><ul>${hints.map((h) => `<li>${hintHTML(h)}</li>`).join("")}</ul></div>`;
+
   const SIGNERS = ["H. Lim", "A. Rahman", "S. Kumar", "N. Aziz"];
   function slipHTML(pv, i, { showApproval = true, showIndex = true } = {}) {
     const sig = !showApproval ? "" :
@@ -406,5 +505,5 @@ const ACB = (() => {
     </div>`;
   }
 
-  return { rm, esc, highlight, codeHTML, slipHTML, PAYMENTS, WARMUP, WARMUP_LIMIT, WARMUP_CODE, LEVELS, ANSWER_SECONDS, pointsFor, params, newCode, uid, connect, reduce, ranked };
+  return { rm, esc, highlight, codeHTML, hintsHTML, slipHTML, PAYMENTS, WARMUP, WARMUP_LIMIT, WARMUP_CODE, LEVELS, ANSWER_SECONDS, pointsFor, params, newCode, uid, shortCode, connect, reduce, ranked };
 })();
