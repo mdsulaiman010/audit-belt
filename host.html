@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Audit Conveyor Belt · Scoreboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  body { min-height: 100vh; font-size: 18px; }
+  .shell { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; height: 100vh; }
+  aside {
+    background: var(--belt); color: #e9eef3;
+    padding: 26px 28px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+  }
+  aside h1 { font-size: 40px; color: #fff; }
+  .qr { background: #fff; border-radius: var(--radius-m); padding: 12px; width: min(100%, 44vh); }
+  .qr svg { display: block; width: 100%; height: auto; }
+  .url { font-family: var(--mono); font-size: 13px; color: #b9c4d0; word-break: break-all; }
+  .howto { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+  .howto li { counter-increment: s; display: flex; gap: 12px; padding: 8px 0; align-items: baseline; }
+  .howto li::before {
+    content: counter(s); flex: none; width: 30px; height: 30px; border-radius: 50%;
+    display: grid; place-items: center; background: var(--amber); color: #2a2104; font-weight: 800; font-size: 16px;
+    transform: translateY(6px);
+  }
+  .howto li { font-size: 17px; padding: 5px 0; }
+  aside .grow { flex: 1; }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .controls .btn { min-height: 46px; font-size: 16px; padding: 0 16px; }
+  .controls .btn.ghost { background: #fff; }
+  .demo { background: var(--amber); color: #2a2104; border-radius: var(--radius-s); padding: 10px 12px; font-size: 15px; }
+  .demo a { color: inherit; font-weight: 700; }
+
+  section.stage { padding: 26px 36px; display: flex; flex-direction: column; gap: 22px; min-width: 0; overflow-y: auto; }
+  .stage-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .stage-head h2 { font-size: 40px; }
+  .stage-head .status { color: var(--ink-soft); font-size: 17px; margin-top: 4px; }
+
+  .lanes { display: flex; flex-direction: column; gap: 16px; }
+  .lane { display: grid; grid-template-columns: 250px 1fr 120px; align-items: center; gap: 18px; }
+  .lane .name { font-family: var(--display); font-stretch: 75%; font-weight: 800; font-size: 28px; line-height: 1.05; overflow-wrap: anywhere; }
+  .lane .name small { display: block; font-family: var(--body); font-stretch: 100%; font-weight: 500; font-size: 15px; color: var(--ink-soft); margin-top: 4px; }
+  .lane .belt { padding: 12px 12px 24px; }
+  .lane .track { gap: 10px; padding: 0; }
+  .lane .score { font-family: var(--display); font-stretch: 75%; font-weight: 900; font-size: 54px; text-align: right; color: var(--ink); }
+  .lane.lead .score { color: var(--pass); }
+  .mini {
+    position: relative; flex: 1 1 0; min-width: 0; height: 64px;
+    background: var(--slip);
+    background-image: repeating-linear-gradient(to bottom, transparent 0 15px, var(--slip-line) 15px 16px);
+    border-radius: 3px; padding: 4px 7px; font-size: 13px; font-weight: 700; color: var(--ink-soft);
+    white-space: nowrap; overflow: hidden; opacity: .45;
+  }
+  .mini.done { opacity: 1; }
+  .mini.now { opacity: 1; outline: 3px solid var(--amber); outline-offset: 2px; }
+  .mini .stamp { font-size: 17px; top: 62%; padding: 0 5px; }
+  .mini .stamp.ok { color: var(--pass); border-color: var(--pass); }
+  .mini .wu { position: absolute; left: 7px; bottom: 4px; font-family: var(--display); font-stretch: 75%; font-weight: 800; font-size: 22px; color: var(--ink); }
+  .empty { padding: 40px; border: 2px dashed var(--rule); border-radius: var(--radius-m); color: var(--ink-soft); font-size: 22px; }
+
+  /* debrief */
+  .debrief table { width: 100%; border-collapse: collapse; background: #fff; border-radius: var(--radius-m); overflow: hidden; }
+  .debrief th, .debrief td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  .debrief th { font-size: 15px; color: var(--ink-soft); font-weight: 600; }
+  .debrief td.lv b { display: block; font-family: var(--display); font-stretch: 75%; font-size: 24px; }
+  .debrief td.lv span { font-family: var(--mono); font-size: 14px; color: var(--ink-soft); }
+  .debrief td.c { text-align: center; font-size: 24px; font-weight: 800; }
+  .debrief td.c.y { color: var(--pass); }
+  .debrief td.c.n { color: var(--stamp); }
+  .debrief tr.hot { background: #fdf3d6; }
+  .debrief tr.hot td.trap::before { content: "Start here: "; font-weight: 800; color: var(--stamp); }
+  .debrief .trap { font-size: 17px; max-width: 46ch; }
+  .human { font-size: 22px; }
+  .human b { font-family: var(--display); font-stretch: 75%; font-size: 30px; }
+
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; }
+    .lane { grid-template-columns: 1fr; }
+    .lane .score { text-align: left; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <h1>Audit Conveyor Belt</h1>
+    <div class="qr" id="qr" aria-label="QR code to join"></div>
+    <p class="url" id="url"></p>
+    <ol class="howto">
+      <li><span>One phone per team: scan and pick a team name.</span></li>
+      <li><span>Read the loop, agree on a prediction, lock it in.</span></li>
+      <li><span>Watch the belt run it and score points.</span></li>
+    </ol>
+    <div class="grow"></div>
+    <div id="demoNote"></div>
+    <span class="sync" id="sync" data-s="connecting" style="color:#b9c4d0"><i></i><span>Connecting to the scoreboard relay</span></span>
+  </aside>
+  <section class="stage">
+    <div class="stage-head">
+      <div><h2 id="stageTitle">Teams</h2><p class="status" id="status"></p></div>
+      <div class="controls">
+        <button class="btn ghost" id="reset">New game</button>
+        <button class="btn ghost" id="fs">Full screen</button>
+        <button class="btn ghost" id="view">Show debrief</button>
+        <button class="btn amber" id="start" disabled>Start the belt</button>
+      </div>
+    </div>
+    <div id="stage"></div>
+  </section>
+</div>
+
+<script src="assets/qrcode.js"></script>
+<script src="assets/shared.js"></script>
+<script>
+(() => {
+  const P = ACB.params;
+  const demo = P.has("demo");
+  let session = (P.get("s") || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!session) {
+    session = ACB.newCode();
+    P.set("s", session);
+    history.replaceState(null, "", "?" + P.toString());
+  }
+  const $ = (s) => document.querySelector(s);
+  const joinURL = new URL("index.html?s=" + session + (demo ? "&demo=1" : ""), location.href).toString();
+
+  // QR code (bundled library, works offline)
+  try {
+    const q = qrcode(0, "M");
+    q.addData(joinURL);
+    q.make();
+    $("#qr").innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+  } catch (e) {
+    $("#qr").textContent = "QR code unavailable. Share the link below.";
+  }
+  $("#url").textContent = joinURL.replace(/^https?:\/\//, "");
+
+  if (demo) {
+    $("#demoNote").innerHTML = `<p class="demo">Demo mode: works in this browser only, no internet needed.
+      <a href="${joinURL}" target="_blank" rel="noopener">Open a test team</a> in a new tab, as many as you like.</p>`;
+  }
+
+  const board = { teams: {} };
+  let view = "race";
+
+  const sync = ACB.connect(session, {
+    demo,
+    onStatus(s) {
+      $("#sync").dataset.s = s;
+      $("#sync span").textContent = { live: "Scoreboard live", connecting: "Connecting to the scoreboard relay", reconnecting: "Reconnecting…", offline: "Can't reach the scoreboard relay" }[s];
+    },
+    onMessage(msg) { ACB.reduce(board, msg); render(); },
+  });
+
+  $("#start").onclick = () => { if (!board.started) sync.publish({ kind: "start" }); };
+  $("#view").onclick = () => { view = view === "race" ? "debrief" : "race"; render(); };
+  $("#fs").onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
+  $("#reset").onclick = () => {
+    if (!confirm("Start a new game? Teams will need to scan the new QR code.")) return;
+    P.set("s", ACB.newCode());
+    location.search = P.toString();
+  };
+
+  const slotLabels = ["Human", ...ACB.LEVELS.map((L) => "L" + L.n)];
+
+  function render() {
+    const teams = ACB.ranked(board);
+    const startBtn = $("#start");
+    startBtn.disabled = !!board.started || teams.length === 0;
+    startBtn.textContent = board.started ? "Belt running" : "Start the belt";
+    $("#view").textContent = view === "race" ? "Show debrief" : "Back to the race";
+    const fin = teams.filter((t) => t.finished).length;
+    $("#status").textContent = !teams.length ? "Nobody has joined yet" : board.started ? `${fin} of ${teams.length} teams finished` : `${teams.length} team${teams.length > 1 ? "s" : ""} in the lobby`;
+
+    if (view === "debrief") return renderDebrief(teams);
+    $("#stageTitle").textContent = "Teams";
+    if (!teams.length) {
+      $("#stage").innerHTML = `<div class="empty">Waiting for teams to scan the QR code. Each team joins with one phone.</div>`;
+      return;
+    }
+    const topScore = teams[0].score;
+    $("#stage").innerHTML = `<div class="lanes">${teams.map((t) => {
+      const doneCount = Object.keys(t.levels).length;
+      const nowSlot = !board.started ? -1 : t.warmup ? (t.finished ? -1 : doneCount + 1) : 0;
+      const slots = slotLabels.map((lab, i) => {
+        if (i === 0) {
+          const w = t.warmup;
+          return `<div class="mini ${w ? "done" : ""} ${nowSlot === 0 ? "now" : ""}">${lab}${w ? `<span class="wu">${w.caught}/${w.total}</span>` : ""}</div>`;
+        }
+        const r = t.levels[i];
+        const stamp = r ? (r.correct ? `<span class="stamp ok">✓ ${r.points}</span>` : `<span class="stamp">✗</span>`) : "";
+        return `<div class="mini ${r ? "done" : ""} ${nowSlot === i ? "now" : ""}">${lab}${stamp}</div>`;
+      }).join("");
+      const where = !board.started ? "Ready" : t.finished ? "Finished" : !t.warmup ? "On the warm-up" : `On level ${Math.min(doneCount + 1, 5)}`;
+      return `<div class="lane ${topScore > 0 && t.score === topScore ? "lead" : ""}">
+        <div class="name">${ACB.esc(t.name)}<small>${where}</small></div>
+        <div class="belt"><div class="track">${slots}</div></div>
+        <div class="score">${t.score}</div></div>`;
+    }).join("")}</div>`;
+  }
+
+  function renderDebrief(teams) {
+    $("#stageTitle").textContent = "Debrief";
+    const wu = teams.filter((t) => t.warmup);
+    const caught = wu.reduce((a, t) => a + t.warmup.caught, 0);
+    const possible = wu.reduce((a, t) => a + t.warmup.total, 0);
+    const wrong = wu.reduce((a, t) => a + t.warmup.wrong, 0);
+    const misses = ACB.LEVELS.map((L) => teams.filter((t) => t.levels[L.n] && !t.levels[L.n].correct).length);
+    const worst = Math.max(...misses);
+    $("#stage").innerHTML = `<div class="debrief" style="display:flex;flex-direction:column;gap:22px">
+      ${wu.length ? `<p class="human">Human loop: teams flagged <b>${caught} of ${possible}</b> over-limit vouchers${wrong ? `, plus ${wrong} by mistake` : ""}. The Python loop: <b>15 of 15</b>, no mistakes.</p>` : ""}
+      <table>
+        <thead><tr><th>Level</th>${teams.map((t) => `<th style="text-align:center">${ACB.esc(t.name)}</th>`).join("")}<th>The trap</th></tr></thead>
+        <tbody>${ACB.LEVELS.map((L, k) => `<tr class="${worst > 0 && misses[k] === worst ? "hot" : ""}">
+          <td class="lv"><b>${L.n}. ${ACB.esc(L.title)}</b><span>${ACB.esc(L.concept)}</span></td>
+          ${teams.map((t) => { const r = t.levels[L.n]; return `<td class="c ${r ? (r.correct ? "y" : "n") : ""}">${r ? (r.correct ? "✓" : "✗") : "·"}</td>`; }).join("")}
+          <td class="trap">${ACB.esc(L.trap)} <b>Answer: ${ACB.esc(L.options[L.answer])}</b></td></tr>`).join("")}
+        </tbody>
+      </table></div>`;
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>

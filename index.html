@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2e3640">
+<title>Audit Conveyor Belt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  body { min-height: 100dvh; padding-bottom: 96px; }
+  .bar {
+    position: sticky; top: 0; z-index: 5;
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 14px; padding-top: max(10px, env(safe-area-inset-top));
+    background: var(--belt); color: #fff;
+  }
+  .bar[hidden], .act[hidden] { display: none; }
+  .bar .team { font-family: var(--display); font-stretch: 75%; font-weight: 800; font-size: 19px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .score { font-family: var(--display); font-stretch: 75%; font-weight: 800; font-size: 19px; color: var(--amber); }
+  .bar .sync { color: #c9d2dc; }
+  .bar .sync span { display: none; }
+
+  main { max-width: 560px; margin: 0 auto; padding: 18px 12px 24px; }
+  .stack > * + * { margin-top: 14px; }
+  .lead { font-size: 17px; color: var(--ink-soft); }
+  h1 { font-size: 40px; }
+  h2 { font-size: 30px; }
+
+  .hero-slip { display: flex; gap: 10px; margin: 6px 0 4px; }
+  .hero-slip .slip:nth-child(2) { transform: rotate(2deg) translateY(4px); }
+  .hero-slip .slip:nth-child(1) { transform: rotate(-3deg); }
+
+  label.field { display: block; font-weight: 700; }
+  label.field input {
+    display: block; width: 100%; margin-top: 6px;
+    min-height: 54px; padding: 0 14px;
+    border: 2px solid var(--rule); border-radius: var(--radius-m);
+    background: #fff; color: var(--ink); font: inherit; font-size: 19px;
+  }
+  label.field input:focus { border-color: var(--ink); outline: none; }
+
+  .steps { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+  .steps li { counter-increment: s; display: flex; gap: 12px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--rule); }
+  .steps li::before {
+    content: counter(s); flex: none; width: 28px; height: 28px; border-radius: 50%;
+    display: grid; place-items: center; background: var(--ink); color: #fff;
+    font-weight: 800; font-size: 14px; transform: translateY(5px);
+  }
+  .note { background: var(--panel); border-left: 4px solid var(--amber); padding: 12px 14px; border-radius: var(--radius-s); }
+
+  /* ---- Level ---- */
+  .lvl-head { display: flex; justify-content: space-between; align-items: baseline; color: var(--ink-soft); font-size: 14px; }
+  .lvl-head .concept { font-family: var(--mono); font-size: 13px; background: #d7dee6; padding: 2px 8px; border-radius: 99px; color: var(--ink); }
+  .rule { font-size: 16px; }
+  .code { font-size: clamp(11.5px, 3.3vw, 14px); scroll-margin-top: 62px; }
+  #run.stack > * + * { margin-top: 10px; }
+
+  table.ledger { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--slip); border-radius: var(--radius-s); overflow: hidden; }
+  table.ledger caption { text-align: left; font-family: var(--mono); font-size: 13px; color: var(--ink-soft); padding-bottom: 4px; }
+  table.ledger th { text-align: left; font-weight: 600; font-size: 12px; color: var(--ink-soft); padding: 6px 8px; border-bottom: 2px solid var(--slip-line); }
+  table.ledger td { padding: 5px 8px; border-bottom: 1px solid var(--slip-line); }
+  table.ledger td.i { font-family: var(--mono); color: var(--ink-soft); width: 28px; }
+  table.ledger td.id { font-family: var(--mono); font-weight: 600; }
+  table.ledger td.amt { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  table.ledger td.ok { width: 92px; }
+  .yes { color: var(--pass); font-weight: 700; }
+  .no { color: var(--stamp); font-weight: 700; }
+
+  .q .question { font-family: var(--display); font-stretch: 75%; font-weight: 800; font-size: 23px; line-height: 1.15; margin-bottom: 10px; }
+  .opts { display: grid; gap: 10px; }
+  .opts.grid { grid-template-columns: 1fr 1fr; }
+  .opt {
+    min-height: 56px; padding: 10px 14px; text-align: left;
+    border: 2px solid var(--rule); border-radius: var(--radius-m);
+    background: #fff; cursor: pointer; font-weight: 700; font-size: 17px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .opts.grid .opt { font-family: var(--display); font-stretch: 75%; font-size: 30px; justify-content: center; }
+  .opt[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: #fff; }
+  .opt:disabled { cursor: default; }
+  .opt.right { border-color: var(--pass); background: var(--pass); color: #fff; }
+  .opt.wrong { border-color: var(--stamp); background: #fff; color: var(--stamp); text-decoration: line-through; }
+
+  /* run zone */
+  .vars { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; }
+  .var { font-family: var(--mono); font-size: 13px; background: var(--code-bg); color: var(--code-ink); padding: 3px 9px; border-radius: 99px; }
+  .var b { color: var(--amber); font-weight: 600; }
+  .var.pulse { animation: pulse .4s; }
+  @keyframes pulse { 0% { background: var(--amber); color: #2a2104; } 100% { background: var(--code-bg); } }
+
+  .belt .track { transition: transform .32s ease-out; }
+  .scanner {
+    position: absolute; top: 26px; bottom: 22px; left: 26%; width: 132px; margin-left: -66px;
+    border: 3px solid var(--amber); border-radius: 8px; pointer-events: none; z-index: 2;
+    box-shadow: 0 0 0 999px rgba(20, 25, 31, .28);
+  }
+  #belt { padding-top: 34px; }
+  .check {
+    position: absolute; z-index: 3; left: calc(26% - 66px); top: 4px;
+    font-family: var(--mono); font-weight: 600; font-size: 13px; line-height: 1;
+    padding: 4px 9px; border-radius: 5px; opacity: 0; transition: opacity .15s;
+  }
+  .check.t { opacity: 1; background: var(--pass); color: #fff; }
+  .check.f { opacity: 1; background: #66717f; color: #fff; }
+  .check.brk { opacity: 1; background: var(--stamp); color: #fff; }
+  .belt.stopped { animation: jolt .35s; }
+  @keyframes jolt { 20% { transform: translateX(-6px); } 50% { transform: translateX(4px); } 80% { transform: translateX(-2px); } }
+
+  .console {
+    background: #11161c; color: #dfe7ef; font-family: var(--mono); font-size: 13.5px;
+    border-radius: var(--radius-m); padding: 8px 12px; min-height: 48px; max-height: 112px; overflow-y: auto;
+  }
+  .console .cap { color: var(--code-dim); font-size: 12px; display: flex; justify-content: space-between; }
+  .console .out div { animation: line-in .2s; }
+  @keyframes line-in { from { opacity: 0; transform: translateX(-6px); } }
+
+  .verdict { padding: 14px; border-radius: var(--radius-m); background: #fff; border: 2px solid var(--rule); }
+  .verdict h3 { font-size: 26px; }
+  .verdict.good { border-color: var(--pass); }
+  .verdict.good h3 { color: var(--pass); }
+  .verdict.bad h3 { color: var(--stamp); }
+  .verdict p { margin-top: 6px; }
+
+  /* sticky action bar */
+  .act {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
+    padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom));
+    background: rgba(228, 232, 236, .96); border-top: 1px solid var(--rule);
+    backdrop-filter: blur(6px);
+  }
+  .act .in { max-width: 560px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
+  .act .btn { flex: 1; }
+  .timer { position: relative; width: 66px; height: 52px; flex: none; border-radius: var(--radius-m); background: var(--belt); color: #fff; display: grid; place-items: center; overflow: hidden; font-family: var(--display); font-stretch: 75%; font-weight: 800; font-size: 22px; }
+  .timer .fill { position: absolute; left: 0; bottom: 0; width: 100%; background: var(--amber); opacity: .35; transition: height .25s linear; }
+  .timer.low { background: var(--stamp); }
+  .timer span { position: relative; }
+
+  /* warm-up */
+  .wu-belt { padding: 22px 0 32px; }
+  .wu-belt .slip { width: 150px; cursor: pointer; font-size: 12px; }
+  .wu-belt .slip .amt { font-size: 23px; line-height: 28px; }
+  .wu-belt .track { transition: none; }
+  .wu-count { display: flex; justify-content: space-between; font-weight: 700; }
+  .miss { font-family: var(--mono); font-size: 14px; }
+
+  .finalboard { list-style: none; margin: 0; padding: 0; }
+  .finalboard li { display: flex; justify-content: space-between; padding: 10px 12px; background: #fff; border-radius: var(--radius-s); margin-top: 6px; font-weight: 700; }
+  .finalboard li.me { background: var(--ink); color: #fff; }
+  .ticks { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tick { font-family: var(--mono); font-size: 13px; padding: 4px 9px; border-radius: 99px; background: #fff; border: 2px solid var(--rule); }
+  .tick.y { border-color: var(--pass); color: var(--pass); }
+  .tick.n { border-color: var(--stamp); color: var(--stamp); }
+</style>
+</head>
+<body>
+<header class="bar" hidden>
+  <div class="team" id="teamName"></div>
+  <div class="score" id="score">0 pts</div>
+  <span class="sync" id="sync" data-s="connecting"><i></i><span>Connecting</span></span>
+</header>
+<main id="app"></main>
+<div class="act" id="act" hidden><div class="in" id="actIn"></div></div>
+
+<script src="assets/shared.js"></script>
+<script>
+(() => {
+  const P = ACB.params;
+  const session = (P.get("s") || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const demo = P.has("demo");
+  const app = document.getElementById("app");
+  const act = document.getElementById("act");
+  const actIn = document.getElementById("actIn");
+  const $ = (sel, root = document) => root.querySelector(sel);
+
+  if (!session) {
+    app.innerHTML = `<div class="stack"><h1>Audit Conveyor Belt</h1>
+      <p class="lead">Scan the QR code on the trainer's screen to join a game.</p></div>`;
+    return;
+  }
+
+  // Demo test teams share one browser, so each tab keeps its own state.
+  const store = demo ? sessionStorage : localStorage;
+  const KEY = "acb-team-" + session;
+  const load = () => { try { return JSON.parse(store.getItem(KEY)); } catch { return null; } };
+  const S = load() || { phase: "join", results: {}, level: 0 };
+  const save = () => { try { store.setItem(KEY, JSON.stringify(S)); } catch {} };
+
+  const board = { teams: {} };
+  let started = false;
+  let timers = [];
+  const clearTimers = () => { timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = []; };
+
+  // ---------- Sync ----------
+  const syncEl = document.getElementById("sync");
+  let offlineSince = Date.now();
+  const sync = ACB.connect(session, {
+    demo,
+    onStatus(s) {
+      syncEl.dataset.s = s;
+      $("span", syncEl).textContent = { live: "Live", connecting: "Connecting", reconnecting: "Reconnecting", offline: "Offline" }[s];
+      if (s === "live") offlineSince = null; else if (!offlineSince) offlineSince = Date.now();
+    },
+    onMessage(msg) {
+      ACB.reduce(board, msg);
+      if (msg.kind === "start" && !started) {
+        started = true;
+        if (S.phase === "lobby") go("warmup-intro");
+      }
+      if (S.phase === "final") renderBoard();
+    },
+  });
+  const send = (kind, extra = {}) => sync.publish({ kind, team: S.team, ...extra });
+
+  // ---------- Header & action bar ----------
+  const total = () => Object.values(S.results).reduce((a, r) => a + r.points, 0);
+  function header() {
+    const bar = document.querySelector(".bar");
+    bar.hidden = !S.team;
+    if (S.team) {
+      document.getElementById("teamName").textContent = S.team.name;
+      document.getElementById("score").textContent = total() + " pts";
+    }
+  }
+  function actions(html) {
+    act.hidden = !html;
+    actIn.innerHTML = html || "";
+  }
+
+  function go(phase) {
+    clearTimers();
+    S.phase = phase;
+    save();
+    render();
+    window.scrollTo({ top: 0 });
+  }
+
+  // ---------- Screens ----------
+  function render() {
+    header();
+    actions(null);
+    const f = { join, lobby, "warmup-intro": warmupIntro, warmup, "warmup-result": warmupResult, level, final }[S.phase];
+    (f || join)();
+  }
+
+  function join() {
+    const demoSlips = [ACB.PAYMENTS[1], ACB.PAYMENTS[4]];
+    app.innerHTML = `<div class="stack">
+      <div class="hero-slip">${demoSlips.map((p, i) => ACB.slipHTML(p, i + 1, { showIndex: false })).join("")}</div>
+      <h1>Audit Conveyor Belt</h1>
+      <p class="lead">Your team runs Python loops over a batch of payment vouchers. Predict what each loop does, then watch the belt prove you right or wrong.</p>
+      <form id="f" class="stack">
+        <label class="field">Team name<input id="nm" maxlength="18" autocomplete="off" placeholder="e.g. The Tick Markers" required></label>
+        <button class="btn amber wide" type="submit">Join the game</button>
+      </form>
+      <p class="note">One phone per team. Everyone in the team should be able to see this screen.</p>
+    </div>`;
+    $("#f").onsubmit = (e) => {
+      e.preventDefault();
+      const name = $("#nm").value.trim().slice(0, 18);
+      if (!name) return;
+      S.team = { id: ACB.uid(), name };
+      send("join");
+      go(started ? "warmup-intro" : "lobby");
+    };
+  }
+
+  function lobby() {
+    send("join"); // harmless repeat; makes sure the projector has us after a refresh
+    app.innerHTML = `<div class="stack">
+      <h2>You're in, ${ACB.esc(S.team.name)}</h2>
+      <p class="lead">Waiting for the trainer to start the belt. Look up at the big screen.</p>
+      <ol class="steps">
+        <li><span><b>Read the loop.</b> Each level shows a few lines of Python and the vouchers it will run over.</span></li>
+        <li><span><b>Predict together.</b> Agree on an answer and lock it in before the timer runs out. Faster means more points.</span></li>
+        <li><span><b>Run the belt.</b> Watch the loop check each voucher, line by line, and see who called it.</span></li>
+      </ol>
+      <div id="fallback"></div>
+    </div>`;
+    const t = setInterval(() => {
+      if (started) return go("warmup-intro");
+      const stuck = offlineSince && Date.now() - offlineSince > 12000;
+      const fb = $("#fallback");
+      if (stuck && fb && !fb.innerHTML) {
+        fb.innerHTML = `<div class="note stack"><p>This phone can't reach the scoreboard. You can still play; your score will show on this screen.</p>
+          <button class="btn ghost wide" id="solo">Start without the scoreboard</button></div>`;
+        $("#solo").onclick = () => { started = true; go("warmup-intro"); };
+      }
+    }, 1000);
+    timers.push(t);
+  }
+
+  function warmupIntro() {
+    app.innerHTML = `<div class="stack">
+      <p class="lvl-head"><span>Warm-up, not scored</span></p>
+      <h2>Be the loop</h2>
+      <p class="lead">Fifteen vouchers are about to roll past, and they speed up. Tap every voucher <b>above RM10,000</b> to flag it.</p>
+      <p class="note">One person taps. Everyone else calls out the big ones.</p>
+    </div>`;
+    actions(`<button class="btn amber" id="go">Start the belt</button>`);
+    $("#go").onclick = () => go("warmup");
+  }
+
+  function warmup() {
+    const V = ACB.WARMUP;
+    app.innerHTML = `<div class="stack">
+      <div class="wu-count"><span>Flag vouchers above RM10,000</span><span id="cnt">0 flagged</span></div>
+      <div class="belt wu-belt"><div class="track" id="tr">${V.map((p, i) => ACB.slipHTML(p, i, { showApproval: false, showIndex: false })).join("")}</div></div>
+      <p class="lead">Tap a voucher again to unflag it.</p>
+    </div>`;
+    const tr = $("#tr");
+    const belt = $(".wu-belt");
+    const flagged = new Set();
+    tr.addEventListener("click", (e) => {
+      const s = e.target.closest(".slip");
+      if (!s) return;
+      const i = +s.dataset.i;
+      if (flagged.has(i)) { flagged.delete(i); s.querySelector(".stamp")?.remove(); }
+      else { flagged.add(i); s.insertAdjacentHTML("beforeend", `<span class="stamp">FLAGGED</span>`); }
+      $("#cnt").textContent = flagged.size + " flagged";
+    });
+    const startX = belt.clientWidth;
+    const endX = -tr.scrollWidth;
+    let x = startX, last = performance.now(), dist = 0, raf;
+    const span = startX - endX;
+    const step = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const speed = 115 + 120 * (dist / span); // px per second, speeding up
+      x -= speed * dt; dist += speed * dt;
+      tr.style.transform = `translateX(${x}px)`;
+      if (x > endX) raf = requestAnimationFrame(step);
+      else finish();
+    };
+    raf = requestAnimationFrame(step);
+    const finish = () => {
+      cancelAnimationFrame(raf);
+      const over = V.map((p, i) => i).filter((i) => V[i].amount > ACB.WARMUP_LIMIT);
+      const caught = over.filter((i) => flagged.has(i)).length;
+      const wrong = [...flagged].filter((i) => V[i].amount <= ACB.WARMUP_LIMIT);
+      S.warmup = { caught, total: over.length, missed: over.filter((i) => !flagged.has(i)), wrong };
+      send("warmup", { caught, wrong: wrong.length, total: over.length });
+      go("warmup-result");
+    };
+  }
+
+  function warmupResult() {
+    const V = ACB.WARMUP, W = S.warmup;
+    const list = (ix) => ix.map((i) => `${V[i].id} (${ACB.rm(V[i].amount)})`).join(", ");
+    app.innerHTML = `<div class="stack">
+      <h2>You caught ${W.caught} of ${W.total}</h2>
+      ${W.missed.length ? `<p class="miss">Missed: ${list(W.missed)}</p>` : `<p class="lead">Clean sweep. Now imagine doing that for 40,000 vouchers.</p>`}
+      ${W.wrong.length ? `<p class="miss">Flagged by mistake: ${list(W.wrong)}</p>` : ""}
+      <p class="lead">Here's the same test as a loop:</p>
+      <div class="code">${ACB.codeHTML(ACB.WARMUP_CODE)}</div>
+      <p class="note">Python checked 15 of 15 vouchers in under a millisecond, and it reads RM10,000.00 and RM9,999.99 correctly every time. Now it's your turn to read the loops.</p>
+    </div>`;
+    actions(`<button class="btn amber" id="go">Start level 1</button>`);
+    $("#go").onclick = () => { S.level = 0; S.deadline = null; go("level"); };
+  }
+
+  // ---------- Levels ----------
+  function ledgerHTML() {
+    return `<table class="ledger"><caption>payments (8 vouchers)</caption>
+      <thead><tr><th>i</th><th>id</th><th style="text-align:right">amount</th><th>approved</th></tr></thead>
+      <tbody>${ACB.PAYMENTS.map((p, i) => `<tr><td class="i">${i}</td><td class="id">${p.id}</td><td class="amt">${p.amount.toLocaleString("en-MY", { minimumFractionDigits: 2 })}</td>
+        <td class="ok">${p.approved ? '<span class="yes">True</span>' : '<span class="no">False</span>'}</td></tr>`).join("")}</tbody></table>`;
+  }
+
+  function level() {
+    const L = ACB.LEVELS[S.level];
+    const done = S.results[L.n];
+    const grid = L.options.every((o) => o.length <= 6);
+    app.innerHTML = `<div class="stack">
+      <div class="lvl-head"><span>Level ${L.n} of ${ACB.LEVELS.length}</span><span class="concept">${ACB.esc(L.concept)}</span></div>
+      <h2>${ACB.esc(L.title)}</h2>
+      <p class="rule">${ACB.esc(L.rule)}</p>
+      <div class="code" id="code">${ACB.codeHTML(L.code)}</div>
+      <div id="data">${ledgerHTML()}</div>
+      <div id="run" class="stack" hidden>
+        <div class="vars" id="vars"></div>
+        <div class="belt" id="belt"><div class="scanner"></div><div class="check" id="chk"></div>
+          <div class="track" id="tr">${ACB.PAYMENTS.map((p, i) => ACB.slipHTML(p, i)).join("")}</div></div>
+        <div class="console"><div class="cap"><span>Output</span><span id="ocount"></span></div><div class="out" id="out"></div></div>
+      </div>
+      <div class="q"><p class="question">${ACB.esc(L.question)}</p>
+        <div class="opts ${grid ? "grid" : ""}" id="opts">${L.options.map((o, i) => `<button class="opt" data-i="${i}" aria-pressed="false">${ACB.esc(o)}</button>`).join("")}</div>
+      </div>
+      <div id="verdict"></div>
+    </div>`;
+
+    if (done) return showRun(L, done, true);
+
+    let choice = null;
+    $("#opts").onclick = (e) => {
+      const b = e.target.closest(".opt");
+      if (!b || b.disabled) return;
+      choice = +b.dataset.i;
+      document.querySelectorAll(".opt").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+      $("#lock").disabled = false;
+    };
+    if (!S.deadline) { S.deadline = Date.now() + ACB.ANSWER_SECONDS * 1000; save(); }
+    actions(`<div class="timer" id="tm"><div class="fill" id="tf"></div><span id="ts"></span></div>
+      <button class="btn amber" id="lock" disabled>Lock in answer</button>`);
+    const tick = () => {
+      const left = Math.max(0, (S.deadline - Date.now()) / 1000);
+      $("#ts").textContent = Math.ceil(left) + "s";
+      $("#tf").style.height = (100 * left / ACB.ANSWER_SECONDS) + "%";
+      $("#tm").classList.toggle("low", left <= 10);
+      if (left <= 0) lock(true);
+    };
+    const lock = (timeout) => {
+      clearTimers();
+      const left = Math.max(0, (S.deadline - Date.now()) / 1000);
+      const correct = choice === L.answer;
+      const points = choice === null ? 0 : ACB.pointsFor(correct, timeout ? 0 : left);
+      const res = { choice, correct, points };
+      S.results[L.n] = res;
+      S.deadline = null;
+      save();
+      send("level", { level: L.n, choice, correct, points });
+      showRun(L, res, false);
+    };
+    $("#lock").onclick = () => lock(false);
+    tick();
+    timers.push(setInterval(tick, 250));
+  }
+
+  function showRun(L, res, instant) {
+    header();
+    document.querySelectorAll(".opt").forEach((o) => {
+      o.disabled = true;
+      o.setAttribute("aria-pressed", String(+o.dataset.i === res.choice));
+    });
+    $("#data").hidden = true;
+    $("#run").hidden = false;
+    if (!instant) $("#code").scrollIntoView({ behavior: "smooth", block: "start" });
+
+    const steps = L.trace();
+    const tr = $("#tr"), belt = $("#belt"), chk = $("#chk"), out = $("#out"), vars = $("#vars");
+    const lines = [...document.querySelectorAll("#code .ln")];
+    const v = {};
+    let lineCount = 0;
+    const pitch = () => { const s = tr.querySelector(".slip"); return s.offsetWidth + 14; };
+    const moveTo = (i) => {
+      const scanX = belt.clientWidth * 0.26;
+      const centre = 14 + i * pitch() + tr.querySelector(".slip").offsetWidth / 2;
+      tr.style.transform = `translateX(${scanX - centre}px)`;
+    };
+    const renderVars = (changed) => {
+      vars.innerHTML = Object.entries(v).map(([k, val]) => `<span class="var ${changed.includes(k) ? "pulse" : ""}">${ACB.esc(k)} = <b>${ACB.esc(val)}</b></span>`).join("");
+    };
+    const apply = (st) => {
+      lines.forEach((l, i) => l.classList.toggle("on", i === st.line));
+      if (st.item !== undefined) moveTo(st.item);
+      if (st.vars) { Object.assign(v, st.vars); renderVars(Object.keys(st.vars)); }
+      chk.className = "check";
+      if (st.check !== undefined) { chk.textContent = st.check ? "True" : "False"; chk.classList.add(st.check ? "t" : "f"); }
+      if (st.stamp) {
+        const s = tr.querySelector(`.slip[data-i="${st.item}"]`);
+        if (s && !s.querySelector(".stamp")) s.insertAdjacentHTML("beforeend", `<span class="stamp">${L.stamp}</span>`);
+      }
+      if (st.stop) { chk.textContent = "break"; chk.classList.add("brk"); belt.classList.add("stopped"); }
+      if (st.print !== undefined) {
+        out.insertAdjacentHTML("beforeend", `<div>${ACB.esc(st.print)}</div>`);
+        lineCount++;
+        $("#ocount").textContent = lineCount + (lineCount === 1 ? " line" : " lines");
+        out.parentElement.scrollTop = out.parentElement.scrollHeight;
+      }
+    };
+    moveTo(0);
+
+    const reveal = () => {
+      clearTimers();
+      lines.forEach((l) => l.classList.remove("on"));
+      document.querySelectorAll(".opt").forEach((o) => {
+        const i = +o.dataset.i;
+        if (i === L.answer) o.classList.add("right");
+        else if (i === res.choice) o.classList.add("wrong");
+      });
+      const head = res.choice === null ? "Time ran out" : res.correct ? `Called it. +${res.points} points` : "Not this time";
+      $("#verdict").innerHTML = `<div class="verdict ${res.correct ? "good" : "bad"}"><h3>${head}</h3>
+        ${res.correct ? "" : `<p><b>Answer: ${ACB.esc(L.options[L.answer])}</b></p>`}<p>${ACB.esc(L.why)}</p></div>`;
+      const last = S.level === ACB.LEVELS.length - 1;
+      actions(`<button class="btn amber" id="next">${last ? "See final score" : `Go to level ${L.n + 1}`}</button>`);
+      $("#next").onclick = () => {
+        if (last) { send("finish"); go("final"); }
+        else { S.level++; S.deadline = null; go("level"); }
+      };
+      if (!instant) $("#verdict").scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+
+    if (instant) { steps.forEach(apply); chk.className = "check"; return reveal(); }
+
+    actions(`<span class="lead" style="flex:1">Running your loop…</span><button class="btn ghost" id="skip" style="flex:none">Skip to the end</button>`);
+    let k = 0;
+    const next = () => {
+      if (k >= steps.length) { timers.push(setTimeout(reveal, 700)); return; }
+      const st = steps[k++];
+      apply(st);
+      timers.push(setTimeout(next, st.stop ? 1100 : st.item !== undefined && st.line === 1 ? 520 : 400));
+    };
+    $("#skip").onclick = () => { clearTimers(); while (k < steps.length) apply(steps[k++]); chk.className = "check"; reveal(); };
+    timers.push(setTimeout(next, 600));
+  }
+
+  function final() {
+    const score = total();
+    app.innerHTML = `<div class="stack">
+      <h2>Belt stopped. ${score} points</h2>
+      <div class="ticks">${ACB.LEVELS.map((L) => { const r = S.results[L.n]; return `<span class="tick ${r?.correct ? "y" : "n"}">L${L.n} ${r?.correct ? "✓" : "✗"}</span>`; }).join("")}</div>
+      <div id="standings"></div>
+      <p class="note">Eyes on the big screen for the debrief.</p>
+    </div>`;
+    renderBoard();
+  }
+  function renderBoard() {
+    const el = $("#standings");
+    if (!el) return;
+    const rows = ACB.ranked(board);
+    if (!rows.find((t) => t.id === S.team.id)) rows.push({ id: S.team.id, name: S.team.name, score: total() });
+    el.innerHTML = `<p class="lead">Live standings</p><ol class="finalboard">${rows.map((t, i) =>
+      `<li class="${t.id === S.team.id ? "me" : ""}"><span>${i + 1}. ${ACB.esc(t.name)}${t.finished || t.id === S.team.id ? "" : " (still playing)"}</span><span>${t.score}</span></li>`).join("")}</ol>`;
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
